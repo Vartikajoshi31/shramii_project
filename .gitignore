@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+dist/
+web-build/
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+.env.local
+coverage/
+.idea/
+.vscode/
+*.log
