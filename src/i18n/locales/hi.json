@@ -1,0 +1,97 @@
+{
+  "app": {
+    "name": "श्रमी फील्ड",
+    "tagline": "पसारा-लाइसेंस प्राप्त सुरक्षा एजेंसियों का कार्यबल प्रबंधन"
+  },
+  "auth": {
+    "title": "गार्ड लॉगिन",
+    "subtitle": "अपना पंजीकृत मोबाइल नंबर दर्ज करें",
+    "phoneLabel": "मोबाइल नंबर",
+    "phonePlaceholder": "10 अंकों का मोबाइल नंबर दर्ज करें",
+    "otpLabel": "ओटीपी सत्यापन कोड",
+    "otpPlaceholder": "6 अंकों का ओटीपी दर्ज करें (123456 प्रयास करें)",
+    "loginButton": "सत्यापित करें और लॉगिन करें",
+    "otpHint": "परीक्षण ओटीपी: 123456 (सफल) | 000000 (विफल 422)",
+    "errorInvalidOtp": "अमान्य ओटीपी कोड। कृपया सफल होने के लिए 123456 दर्ज करें या विफलता परीक्षण के लिए 000000 दर्ज करें।",
+    "error422": "सर्वर द्वारा प्रमाणीकरण अस्वीकृत (HTTP 422)। गार्ड क्रेडेंशियल असत्यापित।"
+  },
+  "roster": {
+    "title": "ड्यूटी रोस्टर",
+    "subtitle": "आज + अगले 7 दिन",
+    "stalenessFresh": "अभी-अभी अपडेट किया गया",
+    "stalenessHours": "अपडेटेड {{hours}} घंटे पहले",
+    "siteLabel": "क्लाइंट साइट",
+    "shiftLabel": "शिफ्ट का समय",
+    "geofenceLabel": "जियोफेंस दायरा",
+    "supervisorLabel": "रिपोर्टिंग सुपरवाइजर",
+    "postLabel": "पोस्ट असाइनमेंट",
+    "emptyState": "कोई सक्रिय ड्यूटी रोस्टर नहीं मिला।",
+    "totalCount": "कुल {{count}} रोस्टर शिफ्ट लोड की गईं"
+  },
+  "punch": {
+    "title": "हाजिरी पंच (Attendance Punch)",
+    "punchIn": "पंच इन (Punch In)",
+    "punchOut": "पंच आउट (Punch Out)",
+    "pendingCount": "{{count}} पंच लंबित",
+    "pendingCount_plural": "{{count}} पंच लंबित",
+    "geofenceStatus": "जियोफेंस दूरी: {{distance}}मी / {{allowed}}मी",
+    "geofenceValid": "जियोफेंस दायरे के अंदर",
+    "geofenceInvalid": "जियोफेंस दायरे से बाहर",
+    "mockLocationWarning": "नकली/फर्जी जीपीएस लोकेशन पाई गई! रिकॉर्ड ऑडिट के लिए चिन्हित किया गया।",
+    "accuracyGateError": "जीपीएस सटीकता बहुत खराब है ({{accuracy}}मी)। खुले आसमान के नीचे जाएं।",
+    "selfieRequired": "हाजिरी सत्यापन के लिए सेल्फी फोटो आवश्यक है।",
+    "takeSelfie": "सेल्फी फोटो लें",
+    "biometricPrompt": "हाजिरी पंच की पुष्टि के लिए बायोमेट्रिक प्रमाणीकरण करें",
+    "alreadyPunchedIn": "आप वर्तमान में पंच-इन हैं।",
+    "alreadyPunchedOut": "आप वर्तमान में पंच-आउट हैं।",
+    "punchOutWithoutPunchInError": "बिना पंच-इन के पंच-आउट करना असंभव है।"
+  },
+  "incident": {
+    "title": "घटना रिपोर्ट दर्ज करें",
+    "categoryLabel": "घटना की श्रेणी",
+    "categoryPlaceholder": "श्रेणी चुनें",
+    "descriptionLabel": "घटना का विवरण (हिंदी विवरण समर्थित)",
+    "descriptionPlaceholder": "ड्यूटी पर घटी घटना का विवरण लिखें...",
+    "severityLabel": "गंभीरता का स्तर",
+    "photosLabel": "साक्ष्य तस्वीरें (अधिकतम 3)",
+    "addPhoto": "फोटो जोड़ें",
+    "submitButton": "घटना रिपोर्ट जमा करें",
+    "submittedNotice": "घटना रिपोर्ट सिंक के लिए कतारबद्ध कर दी गई।"
+  },
+  "patrol": {
+    "title": "क्यूआर चेकपॉइंट गश्त",
+    "subtitle": "ऑफलाइन चेकपॉइंट स्कैनर",
+    "scanButton": "चेकपॉइंट क्यूआर स्कैन करें",
+    "lastScanned": "अंतिम स्कैन किया गया: {{name}} समय {{time}}",
+    "verifiedOffline": "कैश की गई चेकपॉइंट सूची के विरुद्ध ऑफलाइन सत्यापित।"
+  },
+  "supervisor": {
+    "title": "सुपरवाइजर मैप व्यू",
+    "guardPositions": "गार्ड लाइव लोकेशन",
+    "onDuty": "ड्यूटी पर",
+    "offDuty": "ड्यूटी समाप्त"
+  },
+  "outbox": {
+    "title": "आउटबॉक्स सिंक निरीक्षक",
+    "subtitle": "रियल-टाइम ऑफलाइन सिंक कतार",
+    "typeLabel": "प्रकार",
+    "statusLabel": "स्थिति",
+    "attemptsLabel": "प्रयास संख्या",
+    "lastErrorLabel": "अंतिम त्रुटि",
+    "nextRetryLabel": "अगला प्रयास समय",
+    "triggerSync": "अभी सिंक करें",
+    "clearOutbox": "आउटबॉक्स कतार साफ़ करें",
+    "statusQueued": "कतारबद्ध (Queued)",
+    "statusSyncing": "सिंक हो रहा है (Syncing...)",
+    "statusSynced": "सिंक हो गया (Synced)",
+    "statusRejected": "अस्वीकृत (Rejected)",
+    "statusDeadLetter": "अवरुद्ध (Dead-Letter)"
+  },
+  "settings": {
+    "title": "ऐप सेटिंग्स",
+    "languageLabel": "भाषा (Language)",
+    "english": "English",
+    "hindi": "हिंदी (Hindi)",
+    "logout": "सत्र समाप्त (Logout)"
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "app": {
+    "name": "Shramii Field",
+    "tagline": "PSARA Workforce Management"
+  },
+  "auth": {
+    "title": "Guard Login",
+    "subtitle": "Enter your registered mobile number",
+    "phoneLabel": "Mobile Number",
+    "phonePlaceholder": "Enter 10-digit number",
+    "otpLabel": "OTP Verification Code",
+    "otpPlaceholder": "Enter 6-digit OTP (Try 123456)",
+    "loginButton": "Verify & Login",
+    "otpHint": "Test OTP: 123456 (Success) | 000000 (Fail 422)",
+    "errorInvalidOtp": "Invalid OTP code. Please enter 123456 to succeed or 000000 to test failure.",
+    "error422": "Authentication rejected by server (HTTP 422). Guard credentials unverified."
+  },
+  "roster": {
+    "title": "Duty Roster",
+    "subtitle": "Today + Next 7 Days",
+    "stalenessFresh": "Updated just now",
+    "stalenessHours": "Updated {{hours}}h ago",
+    "siteLabel": "Client Site",
+    "shiftLabel": "Shift",
+    "geofenceLabel": "Geofence Radius",
+    "supervisorLabel": "Supervisor",
+    "postLabel": "Post Assignment",
+    "emptyState": "No active shift rosters found.",
+    "totalCount": "Total {{count}} roster shifts loaded"
+  },
+  "punch": {
+    "title": "Attendance Punch",
+    "punchIn": "Punch In",
+    "punchOut": "Punch Out",
+    "pendingCount": "{{count}} punch pending",
+    "pendingCount_plural": "{{count}} punches pending",
+    "geofenceStatus": "Geofence Distance: {{distance}}m / {{allowed}}m",
+    "geofenceValid": "Inside Geofence Radius",
+    "geofenceInvalid": "Outside Geofence Radius",
+    "mockLocationWarning": "Mock Location Detected! Record flagged for audit.",
+    "accuracyGateError": "GPS accuracy too poor ({{accuracy}}m). Move to open sky.",
+    "selfieRequired": "Selfie picture required for punch verification.",
+    "takeSelfie": "Take Selfie Photo",
+    "biometricPrompt": "Authenticate biometric to confirm attendance punch",
+    "alreadyPunchedIn": "You are currently Punched In.",
+    "alreadyPunchedOut": "You are currently Punched Out.",
+    "punchOutWithoutPunchInError": "Punch-out is impossible without a corresponding punch-in."
+  },
+  "incident": {
+    "title": "Report Incident",
+    "categoryLabel": "Incident Category",
+    "categoryPlaceholder": "Select category",
+    "descriptionLabel": "Incident Description (Hindi & English supported)",
+    "descriptionPlaceholder": "Describe what happened on duty...",
+    "severityLabel": "Severity Level",
+    "photosLabel": "Evidence Photos (Up to 3)",
+    "addPhoto": "Add Photo",
+    "submitButton": "Submit Incident Report",
+    "submittedNotice": "Incident report queued for sync."
+  },
+  "patrol": {
+    "title": "QR Checkpoint Patrol",
+    "subtitle": "Offline Checkpoint Scanner",
+    "scanButton": "Scan Checkpoint QR",
+    "lastScanned": "Last Scanned: {{name}} at {{time}}",
+    "verifiedOffline": "Verified against cached checkpoint list."
+  },
+  "supervisor": {
+    "title": "Supervisor Map View",
+    "guardPositions": "Guard Live Locations",
+    "onDuty": "On Duty",
+    "offDuty": "Off Duty"
+  },
+  "outbox": {
+    "title": "Outbox Sync Inspector",
+    "subtitle": "Real-time Offline Sync Queue",
+    "typeLabel": "Type",
+    "statusLabel": "Status",
+    "attemptsLabel": "Attempts",
+    "lastErrorLabel": "Last Error",
+    "nextRetryLabel": "Next Retry",
+    "triggerSync": "Force Sync Now",
+    "clearOutbox": "Clear Outbox Queue",
+    "statusQueued": "Queued",
+    "statusSyncing": "Syncing...",
+    "statusSynced": "Synced",
+    "statusRejected": "Rejected (Terminal)",
+    "statusDeadLetter": "Dead-Letter (Parked)"
+  },
+  "settings": {
+    "title": "App Settings",
+    "languageLabel": "Language",
+    "english": "English",
+    "hindi": "हिंदी (Hindi)",
+    "logout": "Logout Session"
+  }
+}
