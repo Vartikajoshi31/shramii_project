@@ -35,10 +35,8 @@ describe('Offline Attendance Punch Integration Test (RNTL State Flow)', () => {
     store.toggleOnlineStatus();
     expect(useSyncStore.getState().isOnline).toBe(true);
 
-    // 6. Force sync and verify transitions
-    store.forceSyncNow();
-
-    await new Promise((r) => setTimeout(r, 100));
+    // 6. Await sync completion
+    await new Promise((r) => setTimeout(r, 150));
 
     const finalOutbox = useSyncStore.getState().outboxItems;
     const syncedItem = finalOutbox.find((i) => i.idempotency_key === idempotencyKey);

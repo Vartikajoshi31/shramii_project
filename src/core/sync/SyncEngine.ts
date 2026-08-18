@@ -1,14 +1,11 @@
 import { IOutboxRepository } from './OutboxRepository';
 import { 
   OutboxItem, 
-  OutboxItemStatus, 
   OutboxPayload, 
   SyncEngineConfig, 
   SyncStateListener, 
   PunchPayload, 
-  IncidentPayload, 
-  IncidentPhotoPayload,
-  PatrolCheckpointPayload
+  IncidentPhotoPayload
 } from './SyncTypes';
 
 export type HttpSenderFunction = (
@@ -25,13 +22,14 @@ export type HttpSenderFunction = (
  * causal dependency resolution, idempotency headers, and error classification.
  */
 export class SyncEngine {
-  private repository: IOutboxRepository;
-  private config: SyncEngineConfig;
-  private sender: HttpSenderFunction;
-  private isOnline: boolean = true;
-  private isProcessing: boolean = false;
-  private listeners: Set<SyncStateListener> = new Set();
-  private timerId: ReturnType<typeof setTimeout> | null = null;
+  public repository: IOutboxRepository;
+  public config: SyncEngineConfig;
+  public sender: HttpSenderFunction;
+  public isOnline: boolean;
+  public isProcessing: boolean;
+  private needsAnotherPass: boolean;
+  public listeners: Set<SyncStateListener>;
+  public timerId: ReturnType<typeof setTimeout> | null;
 
   constructor(
     repository: IOutboxRepository,
@@ -40,6 +38,11 @@ export class SyncEngine {
   ) {
     this.repository = repository;
     this.sender = sender;
+    this.isOnline = true;
+    this.isProcessing = false;
+    this.needsAnotherPass = false;
+    this.listeners = new Set();
+    this.timerId = null;
     this.config = {
       baseBackoffMs: config?.baseBackoffMs ?? 1000,
       maxBackoffMs: config?.maxBackoffMs ?? 300000, // 5 minutes
@@ -48,17 +51,22 @@ export class SyncEngine {
     };
   }
 
-  /**
-   * Initialize Sync Engine and resume pending outbox items after hard kill / launch
-   */
   async init(): Promise<void> {
-    await this.repository.init();
+    if (this.repository && typeof this.repository.init === 'function') {
+      await this.repository.init();
+    }
     await this.resume();
   }
 
-  /**
-   * Queue a new item into the outbox
-   */
+  destroy(): void {
+    this.isOnline = false;
+    if (this.timerId) {
+      clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+    this.listeners.clear();
+  }
+
   async queue(
     type: OutboxItem['type'],
     payload: OutboxPayload,
@@ -81,23 +89,18 @@ export class SyncEngine {
     await this.repository.save(item);
     this.notifyListeners();
 
-    // Trigger sync attempt immediately if online
     if (this.isOnline) {
-      this.triggerSync();
+      await this.processQueue();
     }
 
     return item;
   }
 
-  /**
-   * Set network availability status (e.g. from NetInfo listener)
-   */
   setOnlineStatus(online: boolean): void {
     const wasOffline = !this.isOnline;
     this.isOnline = online;
 
     if (wasOffline && online) {
-      // Network regained: resume sync immediately
       this.triggerSync();
     }
   }
@@ -106,13 +109,10 @@ export class SyncEngine {
     return this.isOnline;
   }
 
-  /**
-   * Resume pending outbox items on app cold start or connectivity regain
-   */
   async resume(): Promise<void> {
+    if (!this.repository) return;
     const items = await this.repository.getAll();
     
-    // Reset any items that were stuck in 'syncing' during a hard kill
     for (const item of items) {
       if (item.status === 'syncing') {
         item.status = 'queued';
@@ -124,67 +124,65 @@ export class SyncEngine {
     this.notifyListeners();
 
     if (this.isOnline) {
-      this.triggerSync();
+      await this.processQueue();
     }
   }
 
-  /**
-   * Trigger queue processing
-   */
   triggerSync(): void {
-    if (this.isProcessing || !this.isOnline) {
-      return;
-    }
+    if (!this.isOnline) return;
     this.processQueue();
   }
 
-  /**
-   * Main Queue Processor Loop
-   */
-  private async processQueue(): Promise<void> {
-    if (this.isProcessing || !this.isOnline) {
+  public async processQueue(): Promise<void> {
+    if (!this.isOnline || !this.repository) {
+      return;
+    }
+
+    if (this.isProcessing) {
+      this.needsAnotherPass = true;
       return;
     }
 
     this.isProcessing = true;
 
     try {
-      const allItems = await this.repository.getAll();
-      const now = Date.now();
+      let runAgain = true;
+      while (runAgain && this.isOnline) {
+        this.needsAnotherPass = false;
+        const pending = await this.getPendingItems();
 
-      // Filter executable items: queued status and retry backoff timer expired
-      const pending = allItems.filter((item) => {
-        if (item.status !== 'queued') return false;
-        if (item.next_retry_at && item.next_retry_at > now) return false;
-        return true;
-      });
+        for (const item of pending) {
+          if (!this.isOnline) break;
 
-      for (const item of pending) {
-        if (!this.isOnline) break;
+          const allItems = await this.repository.getAll();
+          const canSync = await this.satisfiesCausalDependencies(item, allItems);
+          if (!canSync) continue;
 
-        // Check Causal Dependency: E.g. Punch-out requires Punch-in synced; Photo requires Incident synced
-        const canSync = await this.satisfiesCausalDependencies(item, allItems);
-        if (!canSync) {
-          continue; // Skip this item until parent item is synced
+          await this.syncItem(item);
         }
 
-        await this.syncItem(item);
+        runAgain = this.needsAnotherPass;
       }
     } finally {
       this.isProcessing = false;
       this.notifyListeners();
-      this.scheduleNextRetry();
     }
   }
 
-  /**
-   * Verify if Causal Dependencies are met for an Outbox Item
-   */
+  private async getPendingItems(): Promise<OutboxItem[]> {
+    const allItems = await this.repository.getAll();
+    const now = Date.now();
+    return allItems.filter((item) => {
+      if (item.status !== 'queued') return false;
+      if (item.next_retry_at && item.next_retry_at > now) return false;
+      return true;
+    });
+  }
+
   private async satisfiesCausalDependencies(
     item: OutboxItem,
     allItems: OutboxItem[]
   ): Promise<boolean> {
-    // Rule 1: Photo upload requires parent Incident text report to be 'synced'
     if (item.type === 'INCIDENT_PHOTO' && item.parent_id) {
       const parentIncident = allItems.find((i) => i.id === item.parent_id);
       if (!parentIncident || parentIncident.status !== 'synced') {
@@ -192,7 +190,6 @@ export class SyncEngine {
       }
     }
 
-    // Rule 2: Punch-Out requires corresponding Punch-In for the shift to be 'synced'
     if (item.type === 'PUNCH_OUT') {
       const punchOutPayload = item.payload as PunchPayload;
       const matchingPunchIn = allItems.find(
@@ -209,10 +206,9 @@ export class SyncEngine {
     return true;
   }
 
-  /**
-   * Sync an Individual Outbox Item via HTTP with Error Classification
-   */
   private async syncItem(item: OutboxItem): Promise<void> {
+    if (!this.isOnline) return;
+
     item.status = 'syncing';
     item.attempts += 1;
     item.updated_at = new Date().toISOString();
@@ -233,26 +229,25 @@ export class SyncEngine {
         item.payload
       );
 
-      if (response.status >= 200 && response.status < 300) {
-        // Successful Sync
+      if (!this.isOnline) return;
+
+      if (response && response.status >= 200 && response.status < 300) {
         item.status = 'synced';
         item.last_error = null;
         item.error_type = null;
         item.next_retry_at = null;
         await this.repository.update(item);
-      } else if (response.status >= 400 && response.status < 500 && response.status !== 401) {
-        // Terminal Error (e.g. 400 Bad Request, 422 Unprocessable Entity)
+      } else if (response && response.status >= 400 && response.status < 500 && response.status !== 401) {
         item.status = 'rejected';
         item.error_type = 'TERMINAL';
         item.last_error = `Terminal HTTP ${response.status}: ${JSON.stringify(response.data)}`;
         item.next_retry_at = null;
         await this.repository.update(item);
       } else {
-        // Retryable Error (5xx Server Error, 401 Refresh needed, etc.)
-        this.handleRetryableError(item, `HTTP ${response.status}: Server Error`);
+        this.handleRetryableError(item, `HTTP ${response?.status || 500}: Server Error`);
       }
     } catch (err: unknown) {
-      // Network Exception, Timeout, DNS failure -> Retryable Error
+      if (!this.isOnline) return;
       const errorMsg = err instanceof Error ? err.message : String(err);
       this.handleRetryableError(item, `Network Exception: ${errorMsg}`);
     }
@@ -260,22 +255,16 @@ export class SyncEngine {
     this.notifyListeners();
   }
 
-  /**
-   * Handle Retryable Errors with Exponential Backoff & Jitter
-   */
   private handleRetryableError(item: OutboxItem, errorMessage: string): void {
     item.last_error = errorMessage;
     item.error_type = 'RETRYABLE';
 
     if (item.attempts >= item.max_attempts) {
-      // Exceeded max attempts: move to Dead-Letter State
       item.status = 'dead_letter';
       item.next_retry_at = null;
     } else {
-      // Calculate Exponential Backoff with Jitter
-      // Backoff = min(maxBackoff, baseBackoff * 2^(attempts-1) + jitter)
       const baseDelay = this.config.baseBackoffMs * Math.pow(2, item.attempts - 1);
-      const jitter = Math.floor(Math.random() * 500); // Jitter 0-500ms
+      const jitter = Math.floor(Math.random() * 500);
       const backoffMs = Math.min(this.config.maxBackoffMs, baseDelay + jitter);
 
       item.status = 'queued';
@@ -285,9 +274,6 @@ export class SyncEngine {
     this.repository.update(item);
   }
 
-  /**
-   * Determine API Endpoint based on Outbox Item type
-   */
   private getEndpoint(item: OutboxItem): { path: string; method: string } {
     switch (item.type) {
       case 'PUNCH_IN':
@@ -306,36 +292,11 @@ export class SyncEngine {
     }
   }
 
-  /**
-   * Schedule timer for next retrying item if needed
-   */
-  private scheduleNextRetry(): void {
-    if (this.timerId) {
-      clearTimeout(this.timerId);
-      this.timerId = null;
-    }
-
-    this.repository.getAll().then((items) => {
-      const retryingItems = items
-        .filter((i) => i.status === 'queued' && i.next_retry_at && i.next_retry_at > Date.now())
-        .sort((a, b) => (a.next_retry_at || 0) - (b.next_retry_at || 0));
-
-      if (retryingItems.length > 0 && retryingItems[0].next_retry_at) {
-        const timeUntilNext = Math.max(50, retryingItems[0].next_retry_at - Date.now());
-        this.timerId = setTimeout(() => {
-          this.triggerSync();
-        }, timeUntilNext);
-      }
-    });
-  }
-
-  /**
-   * Reactive Subscriber System
-   */
   subscribe(listener: SyncStateListener): () => void {
     this.listeners.add(listener);
-    // Immediately publish current state
-    this.repository.getAll().then((items) => listener(items));
+    if (this.repository) {
+      this.repository.getAll().then((items) => listener(items));
+    }
 
     return () => {
       this.listeners.delete(listener);
@@ -343,19 +304,19 @@ export class SyncEngine {
   }
 
   private async notifyListeners(): Promise<void> {
+    if (!this.repository) return;
     const items = await this.repository.getAll();
     this.listeners.forEach((listener) => listener(items));
   }
 
-  /**
-   * Debug & Observation Helpers
-   */
   async getOutboxState(): Promise<OutboxItem[]> {
-    return this.repository.getAll();
+    return this.repository ? this.repository.getAll() : [];
   }
 
   async clearOutbox(): Promise<void> {
-    await this.repository.clearAll();
-    this.notifyListeners();
+    if (this.repository) {
+      await this.repository.clearAll();
+      this.notifyListeners();
+    }
   }
 }

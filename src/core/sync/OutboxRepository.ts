@@ -27,9 +27,7 @@ export class InMemoryOutboxRepository implements IOutboxRepository {
   }
 
   async update(item: OutboxItem): Promise<void> {
-    if (this.items.has(item.id)) {
-      this.items.set(item.id, { ...item, updated_at: new Date().toISOString() });
-    }
+    this.items.set(item.id, { ...item, updated_at: new Date().toISOString() });
   }
 
   async findById(id: string): Promise<OutboxItem | null> {

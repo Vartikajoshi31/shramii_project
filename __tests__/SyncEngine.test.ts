@@ -1,18 +1,25 @@
 import { SyncEngine } from '../src/core/sync/SyncEngine';
 import { InMemoryOutboxRepository } from '../src/core/sync/OutboxRepository';
-import { OutboxItem, PunchPayload, IncidentPayload, IncidentPhotoPayload } from '../src/core/sync/SyncTypes';
+import { PunchPayload } from '../src/core/sync/SyncTypes';
 
 describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
   let repository: InMemoryOutboxRepository;
+  let activeEngine: SyncEngine | null = null;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    if (activeEngine) {
+      activeEngine.destroy();
+      activeEngine = null;
+    }
     repository = new InMemoryOutboxRepository();
+    await repository.clearAll();
   });
 
   test('Test 1: Queues outbox item with unique idempotency key and initial status "queued"', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 200, data: {} });
-    const engine = new SyncEngine(repository, mockSender);
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(false);
+    await activeEngine.init();
 
     const payload: PunchPayload = {
       shift_id: 'shift_1',
@@ -26,7 +33,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       idempotency_key: 'idemp_key_101',
     };
 
-    const item = await engine.queue('PUNCH_IN', payload, 'idemp_key_101');
+    const item = await activeEngine.queue('PUNCH_IN', payload, 'idemp_key_101');
 
     expect(item.idempotency_key).toBe('idemp_key_101');
     expect(item.status).toBe('queued');
@@ -35,10 +42,11 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
 
   test('Test 2: Successful HTTP 200 sync updates item status to "synced"', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 200, data: { status: 'synced' } });
-    const engine = new SyncEngine(repository, mockSender);
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.init();
 
-    const item = await engine.queue(
+    const item = await activeEngine.queue(
       'PUNCH_IN',
       {
         shift_id: 'shift_1',
@@ -54,8 +62,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'idemp_200'
     );
 
-    // Wait briefly for queue processing
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 60));
 
     const updated = await repository.findById(item.id);
     expect(updated?.status).toBe('synced');
@@ -68,10 +75,11 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       data: { error: 'Guard de-assigned from site' },
     });
 
-    const engine = new SyncEngine(repository, mockSender);
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.init();
 
-    const item = await engine.queue(
+    const item = await activeEngine.queue(
       'PUNCH_IN',
       {
         shift_id: 'shift_1',
@@ -87,7 +95,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'idemp_422'
     );
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 60));
 
     const updated = await repository.findById(item.id);
     expect(updated?.status).toBe('rejected');
@@ -98,14 +106,15 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
   test('Test 4: Retryable HTTP 500 error calculates exponential backoff and increments attempt count', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 500, data: { error: 'Internal Server Error' } });
 
-    const engine = new SyncEngine(repository, mockSender, {
-      baseBackoffMs: 100,
-      maxBackoffMs: 5000,
+    activeEngine = new SyncEngine(repository, mockSender, {
+      baseBackoffMs: 10000,
+      maxBackoffMs: 300000,
       maxAttempts: 3,
     });
-    await engine.init();
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.init();
 
-    const item = await engine.queue(
+    const item = await activeEngine.queue(
       'PUNCH_IN',
       {
         shift_id: 'shift_1',
@@ -121,7 +130,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'idemp_500'
     );
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 60));
 
     const updated = await repository.findById(item.id);
     expect(updated?.attempts).toBe(1);
@@ -132,10 +141,11 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
   test('Test 5: Exceeding max attempts parks item in "dead_letter" state', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 500, data: {} });
 
-    const engine = new SyncEngine(repository, mockSender, { maxAttempts: 1 });
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender, { maxAttempts: 1, baseBackoffMs: 10000 });
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.init();
 
-    const item = await engine.queue(
+    const item = await activeEngine.queue(
       'PUNCH_IN',
       {
         shift_id: 'shift_1',
@@ -151,7 +161,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'idemp_dl'
     );
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 60));
 
     const updated = await repository.findById(item.id);
     expect(updated?.status).toBe('dead_letter');
@@ -160,18 +170,17 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
 
   test('Test 6: Causal Dependency — PUNCH_OUT is blocked until PUNCH_IN for shift is "synced"', async () => {
     const mockSender = jest.fn().mockImplementation((url, method, headers, body) => {
-      // Return 500 for PUNCH_IN to keep it unsynced
-      if (body.type === 'PUNCH_IN') {
+      if (body && body.type === 'PUNCH_IN') {
         return Promise.resolve({ status: 500, data: {} });
       }
       return Promise.resolve({ status: 200, data: {} });
     });
 
-    const engine = new SyncEngine(repository, mockSender);
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender, { baseBackoffMs: 10000 });
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.init();
 
-    // 1. Queue Punch In
-    const punchIn = await engine.queue(
+    await activeEngine.queue(
       'PUNCH_IN',
       {
         shift_id: 'shift_cyber_99',
@@ -187,8 +196,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'key_in'
     );
 
-    // 2. Queue Punch Out for same shift
-    const punchOut = await engine.queue(
+    const punchOut = await activeEngine.queue(
       'PUNCH_OUT',
       {
         shift_id: 'shift_cyber_99',
@@ -204,9 +212,8 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'key_out'
     );
 
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 60));
 
-    // Punch Out must NOT have attempted sync because Punch In is still queued/unsynced
     const outState = await repository.findById(punchOut.id);
     expect(outState?.status).toBe('queued');
     expect(outState?.attempts).toBe(0);
@@ -215,12 +222,12 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
   test('Test 7: Causal Dependency — INCIDENT_PHOTO is blocked until parent INCIDENT text report is "synced"', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 200, data: {} });
 
-    const engine = new SyncEngine(repository, mockSender);
-    engine.setOnlineStatus(false); // Keep offline initially
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(false);
+    await activeEngine.init();
 
     const incidentId = 'inc_1001';
-    const primaryItem = await engine.queue(
+    const primaryItem = await activeEngine.queue(
       'INCIDENT',
       {
         id: incidentId,
@@ -234,7 +241,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
       'inc_key'
     );
 
-    const photoItem = await engine.queue(
+    const photoItem = await activeEngine.queue(
       'INCIDENT_PHOTO',
       {
         incident_id: incidentId,
@@ -243,12 +250,12 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
         idempotency_key: 'photo_key',
       },
       'photo_key',
-      primaryItem.id // Parent dependency ID
+      primaryItem.id
     );
 
-    // Turn online and process
-    engine.setOnlineStatus(true);
-    await new Promise((r) => setTimeout(r, 80));
+    activeEngine.setOnlineStatus(true);
+    await activeEngine.processQueue();
+    await new Promise((r) => setTimeout(r, 60));
 
     const updatedPrimary = await repository.findById(primaryItem.id);
     const updatedPhoto = await repository.findById(photoItem.id);
@@ -260,13 +267,12 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
   test('Test 8: Cold Start / Hard Kill Recovery resets stuck "syncing" items to "queued"', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 200, data: {} });
 
-    // Seed repository with an item left in 'syncing' status during sudden process kill
-    const stuckItem: OutboxItem = {
+    const stuckItem = {
       id: 'stuck_item_1',
-      type: 'PUNCH_IN',
+      type: 'PUNCH_IN' as const,
       payload: {
         shift_id: 's1',
-        type: 'PUNCH_IN',
+        type: 'PUNCH_IN' as const,
         timestamp: new Date().toISOString(),
         latitude: 28.49,
         longitude: 77.08,
@@ -276,7 +282,7 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
         idempotency_key: 'stuck_key',
       },
       idempotency_key: 'stuck_key',
-      status: 'syncing',
+      status: 'syncing' as const,
       attempts: 1,
       max_attempts: 5,
       created_at: new Date().toISOString(),
@@ -285,24 +291,25 @@ describe('SyncEngine Core Unit Tests (Framework-Independent)', () => {
 
     await repository.save(stuckItem);
 
-    const engine = new SyncEngine(repository, mockSender);
-    engine.setOnlineStatus(false);
-    await engine.init(); // Recovery init
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(false);
+    await activeEngine.init();
 
     const recovered = await repository.findById('stuck_item_1');
     expect(recovered?.status).toBe('queued');
+    await repository.clearAll();
   });
 
   test('Test 9: Reactive state subscriber is notified on queue changes', async () => {
     const mockSender = jest.fn().mockResolvedValue({ status: 200, data: {} });
-    const engine = new SyncEngine(repository, mockSender);
-    engine.setOnlineStatus(false);
-    await engine.init();
+    activeEngine = new SyncEngine(repository, mockSender);
+    activeEngine.setOnlineStatus(false);
+    await activeEngine.init();
 
     const listener = jest.fn();
-    engine.subscribe(listener);
+    activeEngine.subscribe(listener);
 
-    await engine.queue(
+    await activeEngine.queue(
       'PATROL_CHECKPOINT',
       {
         token: 'QR_CHK_1',
